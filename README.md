@@ -4,9 +4,13 @@ Appli Android qui cache les spoils (Star Academy, Miss France, foot, F1…) **pa
 
 ## Installer sur le téléphone
 
+Android 11 ou plus récent (pas d'iPhone).
+
 1. Sur ton téléphone, ouvre : **https://github.com/Ozi2708/anti-spoil/releases/latest/download/AntiSpoil.apk**
 2. Ouvre le fichier téléchargé → autorise Chrome à installer des applis si Android le demande.
-3. Si Play Protect affiche un avertissement : « Plus de détails » → « Installer quand même » (normal pour une appli perso qui utilise l'accessibilité).
+3. Si Play Protect affiche **« Appli bloquée pour protéger votre appareil »** (normal : Google bloque les applis hors Play Store qui utilisent l'accessibilité) :
+   Play Store → photo de profil → Play Protect → ⚙ → désactive « Analyser les applis avec Play Protect » → installe l'APK → **réactive l'analyse aussitôt après**.
+   Si c'est « Bloqué par une règle professionnelle », le téléphone est géré par un employeur : cette méthode ne marchera pas.
 4. Ouvre Anti-Spoil et suis les 2 étapes affichées :
    - **Accessibilité** → « Applis téléchargées » → Anti-Spoil → activer.
    - Interrupteur grisé ? **Infos de l'appli → ⋮ → « Autoriser les paramètres restreints »**, puis recommence.
