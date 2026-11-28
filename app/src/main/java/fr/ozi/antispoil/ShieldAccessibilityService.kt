@@ -335,13 +335,21 @@ class ShieldAccessibilityService : AccessibilityService() {
     private fun findContainer(node: AccessibilityNodeInfo, screenH: Int): AccessibilityNodeInfo {
         var cur = node
         val r = Rect()
-        repeat(12) {
+        repeat(24) {
             val parent = try {
                 cur.parent
             } catch (_: Exception) {
                 null
             } ?: return node
-            if (parent.isScrollable || parent.collectionInfo != null) {
+            val cls = parent.className?.toString().orEmpty()
+            val isList = parent.collectionInfo != null ||
+                cls.contains("Pager") || cls.contains("RecyclerView") ||
+                cls.contains("ListView") || cls.contains("GridView")
+            if (isList || parent.isScrollable) {
+                // Liste ou pager (fil, Reels, TikTok, Shorts) : on cache l'élément entier,
+                // même s'il fait tout l'écran (c'est la vidéo elle-même qui spoile).
+                if (isList) return cur
+                // Simple page qui défile (article) : on ne cache pas tout l'écran pour une mention.
                 cur.getBoundsInScreen(r)
                 return if (r.height() <= screenH * 0.75f) cur else node
             }

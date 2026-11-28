@@ -159,6 +159,12 @@ class CoverManager(
     private fun coverParams(r: Rect) = baseParams(r.left, r.top, r.width(), r.height(), touchable = false)
 
     private fun pillParams(r: Rect): WindowManager.LayoutParams {
+        if (r.height() >= (CoverView.BIG_DP * density).toInt() && r.width() >= (160 * density).toInt()) {
+            // Grand cache (vidéo plein écran) : pastille centrée sous le texte.
+            val w = (132 * density).toInt()
+            val h = (44 * density).toInt()
+            return baseParams(r.centerX() - w / 2, r.centerY() + (52 * density).toInt(), w, h, touchable = true)
+        }
         val margin = (4 * density).toInt()
         val h = minOf((30 * density).toInt(), (r.height() - 2 * margin).coerceAtLeast((18 * density).toInt()))
         val w = minOf((72 * density).toInt(), r.width())
@@ -197,6 +203,23 @@ class CoverView(ctx: Context, initialLabel: String) : View(ctx) {
     }
     private val box = RectF()
 
+    companion object {
+        /** Au-delà de cette hauteur (dp), affichage « grand cache » centré. */
+        const val BIG_DP = 160
+    }
+
+    private val bigTitle = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 22 * resources.displayMetrics.density
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    private val bigSub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(220, 214, 200, 255)
+        textSize = 15 * resources.displayMetrics.density
+        textAlign = Paint.Align.CENTER
+    }
+
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -206,8 +229,28 @@ class CoverView(ctx: Context, initialLabel: String) : View(ctx) {
         c.drawRoundRect(box, r, r, bg)
         c.drawRoundRect(box, r, r, border)
 
+        if (h >= BIG_DP * d && w >= 160 * d) {
+            val cx = w / 2
+            val cy = h / 2
+            val maxW = w - 48 * d
+            val t = TextUtils.ellipsize("🛡️ Spoil masqué", bigTitle, maxW, TextUtils.TruncateAt.END).toString()
+            c.drawText(t, cx, cy - 24 * d, bigTitle)
+            val s = TextUtils.ellipsize(label, bigSub, maxW, TextUtils.TruncateAt.END).toString()
+            c.drawText(s, cx, cy + 4 * d, bigSub)
+            val hint = TextUtils.ellipsize("Swipe pour passer à la suite", bigSub, maxW, TextUtils.TruncateAt.END).toString()
+            c.drawText(hint, cx, cy + 130 * d, bigSub)
+            return
+        }
+
         val pad = 12 * d
-        val avail = (w - pad * 2 - 76 * d).coerceAtLeast(w * 0.4f)
+        val avail = w - pad * 2 - 80 * d
+        if (avail < 48 * d) {
+            // Trop étroit : juste le bouclier, la pastille « Voir » prend le reste.
+            titlePaint.textSize = minOf(14 * d, h * 0.55f).coerceAtLeast(9 * d)
+            c.drawText("🛡️", pad * 0.6f, h / 2 - (titlePaint.descent() + titlePaint.ascent()) / 2, titlePaint)
+            titlePaint.textSize = 14 * d
+            return
+        }
         if (h < 26 * d) {
             titlePaint.textSize = (h * 0.55f).coerceAtLeast(9 * d)
             val t = TextUtils.ellipsize("🛡️ Spoil masqué", titlePaint, avail, TextUtils.TruncateAt.END).toString()
