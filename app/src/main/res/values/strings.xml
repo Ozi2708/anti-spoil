@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Anti-Spoil</string>
+    <string name="accessibility_description">Anti-Spoil lit le texte affiché à l\'écran pour repérer les spoils (scores, éliminations, résultats) et poser un cache par-dessus. Tout se passe sur ton téléphone : rien n\'est enregistré ni envoyé.</string>
+</resources>
