@@ -23,8 +23,11 @@ class Needle(raw: String) {
     private val prefix = raw.trim().endsWith("*")
     private val core = TextNorm.words(raw.trim().removeSuffix("*")).trim()
     private val spaced = " " + core + if (prefix) "" else " "
+    private val joinedCore = core.replace(" ", "")
+
+    // Forme collée (hashtags, pseudos) : « Star Academy » matche aussi #StarAcademy et @staracademytf1.
     private val joined: String? =
-        if (core.contains(' ')) " " + core.replace(" ", "") + (if (prefix) "" else " ") else null
+        if (core.contains(' ')) " " + joinedCore + (if (prefix || joinedCore.length >= 6) "" else " ") else null
 
     val valid: Boolean = core.isNotEmpty()
 

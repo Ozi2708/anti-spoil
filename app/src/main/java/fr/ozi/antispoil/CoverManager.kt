@@ -20,6 +20,8 @@ import android.view.WindowManager
 /** Une zone à cacher trouvée à l'écran. */
 data class Hit(val key: String, val rect: Rect, val label: String)
 
+private const val TEST_KEY = "__test__"
+
 /**
  * Gère les caches posés par-dessus les autres applis.
  * Chaque cache = une fenêtre « transparente aux touchers » (on peut scroller à travers)
@@ -36,6 +38,21 @@ class CoverManager(
 
     private class Entry(val cover: CoverView, val pill: PillView, val rect: Rect)
 
+    val count: Int get() = entries.size
+
+    /** Cache de démonstration (écran Diagnostic) : prouve que l'affichage par-dessus fonctionne. */
+    fun showTest() {
+        val key = TEST_KEY
+        if (entries.containsKey(key)) return
+        val dm = service.resources.displayMetrics
+        val top = dm.heightPixels * 2 / 5
+        val r = Rect(dm.widthPixels / 10, top, dm.widthPixels * 9 / 10, top + (96 * density).toInt())
+        addEntry(Hit(key, r, "Test d'affichage réussi"))
+        android.os.Handler(service.mainLooper).postDelayed({
+            entries.remove(key)?.let { removeEntry(it) }
+        }, 4000)
+    }
+
     fun show(hits: List<Hit>) {
         val wanted = HashMap<String, Hit>(hits.size)
         for (h in hits) wanted[h.key] = h
@@ -43,6 +60,7 @@ class CoverManager(
         val it = entries.entries.iterator()
         while (it.hasNext()) {
             val e = it.next()
+            if (e.key == TEST_KEY) continue
             if (!wanted.containsKey(e.key)) {
                 removeEntry(e.value)
                 it.remove()

@@ -28,6 +28,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         private const val MAX_NODES = 2500
         private const val MAX_COVERS = 20
         private const val MAX_CONTAINER_TEXT_NODES = 80
+        private const val MAX_SAMPLES = 30
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -52,12 +53,20 @@ class ShieldAccessibilityService : AccessibilityService() {
     private val scanTask = Runnable {
         scheduled = false
         lastScan = SystemClock.uptimeMillis()
+        Diag.scans++
+        Diag.lastScanAt = System.currentTimeMillis()
         val hits = try {
             collectHits()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Diag.lastError = t.toString() + (t.stackTrace.firstOrNull()?.let { " @ $it" } ?: "")
             null
         }
-        if (hits != null) main.post { covers?.show(hits) }
+        if (hits != null) {
+            main.post {
+                covers?.show(hits)
+                Diag.coversShown = covers?.count ?: 0
+            }
+        }
     }
 
     override fun onServiceConnected() {
@@ -71,12 +80,14 @@ class ShieldAccessibilityService : AccessibilityService() {
         scanThread = t
         scanHandler = Handler(t.looper)
         instance = this
+        Diag.connectedAt = System.currentTimeMillis()
         Store.addListener(storeListener)
         requestScan(0)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || scanHandler == null) return
+        Diag.events++
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
                 val dx = event.scrollDeltaX
@@ -123,6 +134,11 @@ class ShieldAccessibilityService : AccessibilityService() {
         scanThread = null
     }
 
+    /** Affiche un cache de test au milieu de l'écran pendant 4 secondes. */
+    fun showTestCover() {
+        main.post { covers?.showTest() }
+    }
+
     /** Planifie un scan, au plus tôt `interval` ms après le précédent. */
     private fun requestScan(interval: Long) {
         val h = scanHandler ?: return
@@ -147,57 +163,97 @@ class ShieldAccessibilityService : AccessibilityService() {
         val out: ArrayList<Hit> = ArrayList(),
         val seen: HashMap<String, Int> = HashMap(),
         var budget: Int = MAX_NODES,
+        var nodes: Int = 0,
+        var texts: Int = 0,
+        val samples: ArrayList<String> = ArrayList(),
     )
 
     private fun collectHits(): List<Hit> {
-        if (!Store.enabled.value) return emptyList()
-        val shields = Store.compiled
-        if (shields.isEmpty()) return emptyList()
-        val excluded = Store.excludedApps.value
-        val ctx = ScanCtx(shields, Store.wholeBlock.value, resources.displayMetrics.heightPixels)
-
         val wins = try {
             windows
         } catch (_: Exception) {
             emptyList<AccessibilityWindowInfo>()
         }
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+
+        val enabled = Store.enabled.value
+        val shields = Store.compiled
+        val excluded = Store.excludedApps.value
+        val ctx = ScanCtx(shields, Store.wholeBlock.value, screenH)
+        val winInfos = ArrayList<Diag.WinInfo>()
+
         // Du plus haut au plus bas : une fenêtre du dessus (clavier, volet de notifs…) masque celles du dessous.
         val occluded = Region()
         for (win in wins.sortedByDescending { it.layer }) {
-            if (ctx.out.size >= MAX_COVERS || ctx.budget <= 0) break
             val winRect = Rect()
             win.getBoundsInScreen(winRect)
-            when (win.type) {
-                AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> continue // nos propres caches
-                AccessibilityWindowInfo.TYPE_INPUT_METHOD -> {
-                    occluded.op(winRect, Region.Op.UNION)
-                    continue
-                }
+            val root = try {
+                win.root
+            } catch (_: Exception) {
+                null
             }
-            val root = win.root
-            val pkg = root?.packageName?.toString()
-            if (root != null && pkg != null && pkg != packageName && pkg !in excluded) {
-                val before = ctx.out.size
-                walk(root, winRect, ctx)
-                // On retire ce qui est entièrement sous une fenêtre du dessus
-                if (!occluded.isEmpty) {
-                    var i = ctx.out.size - 1
-                    while (i >= before) {
-                        val visible = Region(ctx.out[i].rect)
-                        visible.op(occluded, Region.Op.DIFFERENCE)
-                        if (visible.isEmpty) {
-                            ctx.out.removeAt(i)
-                        } else {
-                            val b = visible.bounds
-                            if (b != ctx.out[i].rect) ctx.out[i] = ctx.out[i].copy(rect = b)
+            val pkg = root?.packageName?.toString() ?: "?"
+            val full = winRect.width() >= screenW * 0.9f && winRect.height() >= screenH * 0.9f
+            // Une fenêtre système plein écran inactive (ex. volet replié) ne masque rien.
+            val occludes = win.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
+                !(win.type == AccessibilityWindowInfo.TYPE_SYSTEM && full && !win.isActive && !win.isFocused)
+
+            var note = ""
+            when {
+                win.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> note = "ignorée (cache)"
+                win.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD -> note = "ignorée (clavier)"
+                root == null -> note = "contenu illisible"
+                pkg == packageName -> note = "ignorée (Anti-Spoil)"
+                pkg in excluded -> note = "ignorée (appli ignorée)"
+                !enabled -> note = "bouclier en pause"
+                shields.isEmpty() -> note = "aucun bouclier actif"
+                ctx.out.size >= MAX_COVERS || ctx.budget <= 0 -> note = "limite atteinte"
+                else -> {
+                    val before = ctx.out.size
+                    ctx.nodes = 0
+                    ctx.texts = 0
+                    ctx.samples.clear()
+                    walk(root, winRect, ctx)
+                    var hiddenByWindow = 0
+                    // On retire ce qui est entièrement sous une fenêtre du dessus
+                    if (!occluded.isEmpty) {
+                        var i = ctx.out.size - 1
+                        while (i >= before) {
+                            val visible = Region(ctx.out[i].rect)
+                            visible.op(occluded, Region.Op.DIFFERENCE)
+                            if (visible.isEmpty) {
+                                ctx.out.removeAt(i)
+                                hiddenByWindow++
+                            } else {
+                                val b = visible.bounds
+                                if (b != ctx.out[i].rect) ctx.out[i] = ctx.out[i].copy(rect = b)
+                            }
+                            i--
                         }
-                        i--
                     }
+                    val found = ctx.out.size - before
+                    note = "${ctx.nodes} éléments, ${ctx.texts} textes, $found spoil(s)"
+                    Diag.record(
+                        Diag.AppScan(
+                            pkg = pkg,
+                            time = System.currentTimeMillis(),
+                            nodes = ctx.nodes,
+                            texts = ctx.texts,
+                            hits = found + hiddenByWindow,
+                            hiddenByWindow = hiddenByWindow,
+                            samples = ArrayList(ctx.samples),
+                        ),
+                    )
                 }
             }
-            occluded.op(winRect, Region.Op.UNION)
+            winInfos.add(Diag.WinInfo(pkg, win.type, win.layer, winRect.toShortString(), note))
+            if (occludes) occluded.op(winRect, Region.Op.UNION)
         }
-        return ctx.out
+        Diag.lastWindows = winInfos
+        Diag.lastError = null
+        return if (enabled) ctx.out else emptyList()
     }
 
     private fun walk(root: AccessibilityNodeInfo, winRect: Rect, ctx: ScanCtx) {
@@ -206,6 +262,7 @@ class ShieldAccessibilityService : AccessibilityService() {
         while (stack.isNotEmpty() && ctx.budget > 0 && ctx.out.size < MAX_COVERS) {
             val node = stack.removeLast()
             ctx.budget--
+            ctx.nodes++
             if (node !== root && !node.isVisibleToUser) continue
 
             if (checkNode(node, winRect, ctx)) continue // déjà caché : inutile de descendre
@@ -232,6 +289,8 @@ class ShieldAccessibilityService : AccessibilityService() {
             }
         }
         if (text.isBlank()) return false
+        ctx.texts++
+        if (ctx.samples.size < MAX_SAMPLES) ctx.samples.add(text.replace('\n', ' ').take(90))
 
         val w = TextNorm.words(text)
         for (cs in ctx.shields) {

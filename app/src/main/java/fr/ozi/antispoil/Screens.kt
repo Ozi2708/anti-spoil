@@ -46,6 +46,7 @@ import java.util.UUID
 fun HomeScreen(tick: Int, open: (Screen) -> Unit) {
     val ctx = LocalContext.current
     val a11yOn = remember(tick) { Perms.accessibilityEnabled(ctx) }
+    val running = remember(tick) { ShieldAccessibilityService.instance != null }
     val notifOn = remember(tick) { Perms.notificationAccess(ctx) }
     val enabled by Store.enabled
     val shields by Store.shields
@@ -77,9 +78,14 @@ fun HomeScreen(tick: Int, open: (Screen) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "status") {
-                StatusCard(enabled = enabled, serviceOn = a11yOn, count = shields.count { it.enabled })
+                StatusCard(
+                    enabled = enabled,
+                    serviceOn = a11yOn && running,
+                    stuck = a11yOn && !running,
+                    count = shields.count { it.enabled },
+                )
             }
-            if (!a11yOn) {
+            if (!a11yOn || !running) {
                 item(key = "setup") { SetupCard() }
             }
             if (a11yOn && filterNotifs && !notifOn) {
@@ -141,6 +147,13 @@ fun HomeScreen(tick: Int, open: (Screen) -> Unit) {
                     onClick = { open(Screen.Hidden) },
                 )
             }
+            item(key = "diag") {
+                SettingLink(
+                    title = "Diagnostic",
+                    sub = "Voir ce que le bouclier lit à l'écran, tester un cache",
+                    onClick = { open(Screen.Diag) },
+                )
+            }
             item(key = "tip") {
                 Text(
                     "Astuce : ajoute la tuile « Anti-Spoil » dans tes réglages rapides (volet du haut → crayon) " +
@@ -155,7 +168,7 @@ fun HomeScreen(tick: Int, open: (Screen) -> Unit) {
 }
 
 @Composable
-private fun StatusCard(enabled: Boolean, serviceOn: Boolean, count: Int) {
+private fun StatusCard(enabled: Boolean, serviceOn: Boolean, stuck: Boolean, count: Int) {
     val active = enabled && serviceOn
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -170,6 +183,7 @@ private fun StatusCard(enabled: Boolean, serviceOn: Boolean, count: Int) {
             Column(Modifier.weight(1f)) {
                 Text(
                     when {
+                        stuck -> "Service arrêté"
                         !serviceOn -> "Service à activer"
                         enabled -> "Bouclier actif"
                         else -> "En pause"
@@ -179,6 +193,7 @@ private fun StatusCard(enabled: Boolean, serviceOn: Boolean, count: Int) {
                 )
                 Text(
                     when {
+                        stuck -> "Désactive puis réactive Anti-Spoil dans Accessibilité."
                         !serviceOn -> "Suis les étapes ci-dessous pour commencer."
                         enabled -> if (count > 1) "$count boucliers en marche" else "$count bouclier en marche"
                         else -> "Aucun spoil n'est caché pour l'instant."
