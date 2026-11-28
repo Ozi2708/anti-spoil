@@ -50,6 +50,12 @@ private fun buildReport(ctx: Context, withTexts: Boolean): String {
     sb.append("Événements reçus : ").append(Diag.events).append(" · analyses : ").append(Diag.scans)
         .append(" (dernière ").append(ago(Diag.lastScanAt, now)).append(")\n")
     sb.append("Caches affichés : ").append(Diag.coversShown).append('\n')
+    sb.append("Mode soirée : ").append(if (Store.currentBlock(now) != null) "actif" else "inactif").append('\n')
+    sb.append("Lecture des vidéos : ").append(if (Store.ocrEnabled.value) "activée" else "désactivée")
+        .append(" · images lues : ").append(Diag.ocrRuns).append(" (dernière ").append(ago(Diag.lastOcrAt, now)).append(")")
+        .append(" · dernier sujet : ").append(Diag.lastOcrMatch ?: "aucun").append('\n')
+    if (withTexts) Diag.lastOcrText?.let { sb.append("Texte lu dans l'image : « ").append(it).append(" »\n") }
+    Diag.ocrError?.let { sb.append("Erreur lecture vidéo : ").append(it).append('\n') }
     Diag.lastError?.let { sb.append("Erreur : ").append(it).append('\n') }
     sb.append("\nFenêtres (dernière analyse) :\n")
     Diag.lastWindows.forEach {
@@ -123,6 +129,18 @@ fun DiagScreen(onBack: () -> Unit) {
                         DiagLine("Événements reçus", Diag.events.toString())
                         DiagLine("Analyses d'écran", "${Diag.scans} (${ago(Diag.lastScanAt, now)})")
                         DiagLine("Caches affichés", Diag.coversShown.toString())
+                        DiagLine("Mode soirée", if (Store.currentBlock(now) != null) "actif" else "inactif")
+                        DiagLine("Lecture des vidéos", if (Store.ocrEnabled.value) "activée" else "désactivée")
+                        DiagLine("Images lues", "${Diag.ocrRuns} (${ago(Diag.lastOcrAt, now)})")
+                        DiagLine("Dernier sujet vu en vidéo", Diag.lastOcrMatch ?: "aucun")
+                        if (showTexts) {
+                            Diag.lastOcrText?.let {
+                                Text("Texte lu dans l'image : « $it »", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Diag.ocrError?.let {
+                            Text("Lecture vidéo : $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
                         Diag.lastError?.let {
                             Text("Erreur : $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }

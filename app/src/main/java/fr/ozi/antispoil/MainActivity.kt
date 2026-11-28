@@ -44,6 +44,8 @@ sealed interface Screen {
     data object Apps : Screen
     data object Hidden : Screen
     data object Diag : Screen
+    data object Schedule : Screen
+    data object BlockApps : Screen
 }
 
 @Composable
@@ -62,6 +64,8 @@ fun AppRoot(tick: Int) {
         Screen.Apps -> AppsScreen(onBack = pop)
         Screen.Hidden -> HiddenScreen(onBack = pop)
         Screen.Diag -> DiagScreen(onBack = pop)
+        Screen.Schedule -> ScheduleScreen(onBack = pop)
+        Screen.BlockApps -> BlockAppsScreen(onBack = pop)
     }
 }
 

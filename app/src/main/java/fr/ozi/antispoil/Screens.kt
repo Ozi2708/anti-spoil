@@ -54,6 +54,7 @@ fun HomeScreen(tick: Int, open: (Screen) -> Unit) {
     val filterNotifs by Store.filterNotifs
     val excluded by Store.excludedApps
     val hidden by Store.hidden
+    val ocrOn by Store.ocrEnabled
 
     Scaffold(
         topBar = {
@@ -91,6 +92,7 @@ fun HomeScreen(tick: Int, open: (Screen) -> Unit) {
             if (a11yOn && filterNotifs && !notifOn) {
                 item(key = "notif") { NotifCard() }
             }
+            item(key = "soiree") { SoireeCard(open) }
 
             item(key = "t_shields") { SectionTitle("Mes boucliers") }
             if (shields.isEmpty()) {
@@ -130,6 +132,15 @@ fun HomeScreen(tick: Int, open: (Screen) -> Unit) {
                     sub = "Retire les notifs qui spoilent. Tu peux les relire plus tard ci-dessous.",
                     checked = filterNotifs,
                     onChange = { Store.setFilterNotifs(it) },
+                )
+            }
+            item(key = "ocr") {
+                SettingSwitch(
+                    title = "Lire le texte dans les vidéos",
+                    sub = "Repère un logo comme « Star Academy » incrusté dans une vidéo (TikTok, Reels…) " +
+                        "et la cache entièrement. Utilise un peu plus de batterie.",
+                    checked = ocrOn,
+                    onChange = { Store.setOcrEnabled(it) },
                 )
             }
             item(key = "apps") {
@@ -689,16 +700,54 @@ private fun loadApps(ctx: Context): List<AppEntry> {
 
 @Composable
 fun AppsScreen(onBack: () -> Unit) {
-    val ctx = LocalContext.current
     val excluded by Store.excludedApps
+    AppPicker(
+        title = "Applis ignorées",
+        intro = "Le bouclier ne s'applique pas dans les applis cochées. Pratique pour l'appli où tu regardes " +
+            "tes replays (TF1+, Canal+…), pour ne pas cacher l'épisode lui-même.",
+        selected = excluded,
+        selectedLabel = "Bouclier désactivé ici",
+        onToggle = { p, on -> Store.setExcluded(p, on) },
+        onBack = onBack,
+    )
+}
+
+@Composable
+fun BlockAppsScreen(onBack: () -> Unit) {
+    val apps by Store.blockApps
+    AppPicker(
+        title = "Applis du mode soirée",
+        intro = "Ces applis sont entièrement masquées pendant le mode soirée. C'est aussi là que la lecture des vidéos " +
+            "repère les logos incrustés (ex. « Star Academy » dans une vidéo TikTok).",
+        selected = apps,
+        selectedLabel = "Masquée en mode soirée · vidéos lues",
+        onToggle = { p, on -> Store.setBlockApp(p, on) },
+        onBack = onBack,
+    )
+}
+
+@Composable
+private fun AppPicker(
+    title: String,
+    intro: String,
+    selected: Set<String>,
+    selectedLabel: String,
+    onToggle: (String, Boolean) -> Unit,
+    onBack: () -> Unit,
+) {
+    val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
+    // Les applis cochées à l'ouverture apparaissent en premier (l'ordre ne bouge pas quand on coche).
+    val initial = remember { selected }
     val apps by produceState<List<AppEntry>?>(initialValue = null) {
-        value = withContext(Dispatchers.IO) { loadApps(ctx) }
+        value = withContext(Dispatchers.IO) {
+            loadApps(ctx).sortedByDescending { it.pkg in initial }
+        }
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Applis ignorées") }, navigationIcon = { BackButton(onBack) })
+            TopAppBar(title = { Text(title) }, navigationIcon = { BackButton(onBack) })
         },
     ) { pad ->
         Column(
@@ -707,8 +756,7 @@ fun AppsScreen(onBack: () -> Unit) {
                 .fillMaxSize(),
         ) {
             Text(
-                "Le bouclier ne s'applique pas dans les applis cochées. Pratique pour l'appli où tu regardes " +
-                    "tes replays (TF1+, Canal+…), pour ne pas cacher l'épisode lui-même.",
+                intro,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -736,12 +784,12 @@ fun AppsScreen(onBack: () -> Unit) {
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp),
                 ) {
                     items(filtered, key = { it.pkg }) { a ->
-                        val isExcluded = a.pkg in excluded
+                        val isOn = a.pkg in selected
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { Store.setExcluded(a.pkg, !isExcluded) }
+                                .clickable { onToggle(a.pkg, !isOn) }
                                 .padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -754,11 +802,11 @@ fun AppsScreen(onBack: () -> Unit) {
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(a.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (isExcluded) {
-                                    Text("Bouclier désactivé ici", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                if (isOn) {
+                                    Text(selectedLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
-                            Checkbox(checked = isExcluded, onCheckedChange = { Store.setExcluded(a.pkg, it) })
+                            Checkbox(checked = isOn, onCheckedChange = { onToggle(a.pkg, it) })
                         }
                     }
                 }

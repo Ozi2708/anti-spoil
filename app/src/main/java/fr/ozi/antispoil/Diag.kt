@@ -29,6 +29,13 @@ object Diag {
     @Volatile var lastError: String? = null
     @Volatile var coversShown = 0
     @Volatile var lastWindows: List<WinInfo> = emptyList()
+
+    // Lecture des vidéos
+    @Volatile var ocrRuns = 0L
+    @Volatile var lastOcrAt = 0L
+    @Volatile var lastOcrText: String? = null
+    @Volatile var lastOcrMatch: String? = null
+    @Volatile var ocrError: String? = null
     val apps = ConcurrentHashMap<String, AppScan>()
 
     fun typeName(t: Int): String = when (t) {

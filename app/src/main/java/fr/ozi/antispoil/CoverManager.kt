@@ -20,6 +20,12 @@ import android.view.WindowManager
 /** Une zone à cacher trouvée à l'écran. */
 data class Hit(val key: String, val rect: Rect, val label: String)
 
+/** Appli entièrement masquée par le mode soirée. */
+data class BlockInfo(val pkg: String, val appLabel: String, val rect: Rect, val title: String, val untilText: String)
+
+/** Résultat d'une analyse d'écran. */
+class ScanResult(val hits: List<Hit>, val block: BlockInfo?)
+
 private const val TEST_KEY = "__test__"
 
 /**
@@ -31,10 +37,51 @@ private const val TEST_KEY = "__test__"
 class CoverManager(
     private val service: AccessibilityService,
     private val onReveal: (String) -> Unit,
+    private val onBlockAction: (BlockAction, String) -> Unit = { _, _ -> },
 ) {
     private val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val density = service.resources.displayMetrics.density
     private val entries = HashMap<String, Entry>()
+
+    private var blockView: BlockView? = null
+    private var blockPkg: String? = null
+    private val blockRect = Rect()
+
+    /** Affiche / met à jour / retire l'écran plein du mode soirée. */
+    fun showBlock(info: BlockInfo?) {
+        if (info == null) {
+            blockView?.let { safeRemove(it) }
+            blockView = null
+            blockPkg = null
+            return
+        }
+        val existing = blockView
+        if (existing != null && blockPkg == info.pkg) {
+            existing.setTexts(info.title, info.appLabel, info.untilText)
+            if (blockRect != info.rect) {
+                blockRect.set(info.rect)
+                try {
+                    wm.updateViewLayout(existing, blockParams(info.rect))
+                } catch (_: Exception) {
+                }
+            }
+            return
+        }
+        existing?.let { safeRemove(it) }
+        val v = BlockView(service) { action -> onBlockAction(action, info.pkg) }
+        v.setTexts(info.title, info.appLabel, info.untilText)
+        try {
+            wm.addView(v, blockParams(info.rect))
+            blockView = v
+            blockPkg = info.pkg
+            blockRect.set(info.rect)
+        } catch (_: Exception) {
+            blockView = null
+            blockPkg = null
+        }
+    }
+
+    private fun blockParams(r: Rect) = baseParams(r.left, r.top, r.width(), r.height(), touchable = true)
 
     private class Entry(val cover: CoverView, val pill: PillView, val rect: Rect)
 
@@ -94,6 +141,7 @@ class CoverManager(
     fun clear() {
         for (e in entries.values) removeEntry(e)
         entries.clear()
+        showBlock(null)
     }
 
     private fun addEntry(h: Hit) {
@@ -312,5 +360,103 @@ class PillView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
             }
         }
         return true
+    }
+}
+
+enum class BlockAction { QUIT, SEEN, UNLOCK }
+
+/** Écran plein du mode soirée : bloque l'appli (touchable), avec 3 actions. */
+@SuppressLint("ViewConstructor", "SetTextI18n")
+class BlockView(ctx: Context, private val onAction: (BlockAction) -> Unit) : android.widget.FrameLayout(ctx) {
+    private val d = resources.displayMetrics.density
+    private val titleView: android.widget.TextView
+    private val subView: android.widget.TextView
+
+    private fun dp(v: Int) = (v * d).toInt()
+
+    private fun pill(text: String, filled: Boolean, action: BlockAction): android.widget.TextView =
+        android.widget.TextView(context).apply {
+            this.text = text
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                if (filled) {
+                    setColor(Color.rgb(139, 92, 246))
+                } else {
+                    setColor(Color.TRANSPARENT)
+                    setStroke(dp(1), Color.rgb(139, 92, 246))
+                }
+            }
+            isClickable = true
+            setOnClickListener { onAction(action) }
+        }
+
+    init {
+        setBackgroundColor(Color.rgb(20, 16, 36))
+        isClickable = true // absorbe les touchers : l'appli dessous est bloquée
+
+        val col = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(32), 0, dp(32), 0)
+        }
+        val moon = android.widget.TextView(ctx).apply {
+            text = "🌙"
+            textSize = 52f
+            gravity = Gravity.CENTER
+        }
+        titleView = android.widget.TextView(ctx).apply {
+            textSize = 26f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(8))
+        }
+        subView = android.widget.TextView(ctx).apply {
+            textSize = 16f
+            setTextColor(Color.rgb(214, 200, 255))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(32))
+        }
+        val lp = { top: Int ->
+            android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(top) }
+        }
+        col.addView(moon)
+        col.addView(titleView)
+        col.addView(subView)
+        col.addView(pill("J'ai vu l'émission", true, BlockAction.SEEN), lp(0))
+        col.addView(pill("Quitter l'appli", false, BlockAction.QUIT), lp(12))
+        col.addView(
+            android.widget.TextView(ctx).apply {
+                text = "Ouvrir 10 min quand même"
+                textSize = 14f
+                setTextColor(Color.rgb(180, 168, 230))
+                gravity = Gravity.CENTER
+                setPadding(0, dp(18), 0, dp(18))
+                isClickable = true
+                setOnClickListener { onAction(BlockAction.UNLOCK) }
+            },
+            lp(8),
+        )
+        addView(
+            col,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ),
+        )
+    }
+
+    fun setTexts(title: String, appLabel: String, untilText: String) {
+        titleView.text = title
+        subView.text = "$appLabel est masqué $untilText."
     }
 }
